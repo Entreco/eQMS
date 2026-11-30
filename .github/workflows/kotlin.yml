@@ -63,7 +63,7 @@ jobs:
         run: cargo build --release --locked -p eqms-cli
       - name: Compile native integration tests
         timeout-minutes: 15
-        run: ./gradlew --no-daemon --console=plain :apps:desktop:integrationTestClasses :feature:scaffold:integrationTestClasses
+        run: ./gradlew --no-daemon --console=plain :apps:desktop:integrationTestClasses :feature:scaffold:jvmIntegrationTestClasses
       - name: Native desktop integration
         timeout-minutes: 10
         env:
