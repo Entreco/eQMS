@@ -230,9 +230,12 @@ fun DocumentScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    DefaultButton(
-                                        enabled = interactive && tab.editable && tab.title.isNotBlank() && tab.metadataError == null,
+                                    if (tab.editable) DefaultButton(
+                                        enabled = interactive && tab.title.isNotBlank() && tab.metadataError == null,
                                         onClick = { scope.launch { state.save(tab) } }) { Text("Save") }
+                                    if (tab.snapshot?.status == DocumentStatus.Effective && !tab.historical) DefaultButton(
+                                        enabled = interactive && !tab.dirty,
+                                        onClick = { confirmation = tab to DocumentStatus.Draft }) { Text("Request new revision") }
                                     OutlinedButton(
                                         enabled = interactive && tab.snapshot != null,
                                         onClick = {
@@ -244,7 +247,14 @@ fun DocumentScreen(
                                         else state.requestTabNavigation(tab) { scope.launch { state.reload(tab) } }
                                     }) { Text(if (tab.historical) "Return to latest document" else "Reload saved document") }
                                 }
-                                if (!tab.editable) Text("Read-only. Rework is not available in this version.")
+                                if (!tab.editable) Text(
+                                    when {
+                                        tab.historical -> "Historical revision - read-only."
+                                        tab.snapshot?.status == DocumentStatus.Effective ->
+                                            "Published revision - read-only. Request a new revision to edit."
+                                        else -> "Read-only while ${tab.snapshot?.status?.label}."
+                                    },
+                                )
                                 Text(
                                     "Configured identity and local timestamps are claims, not authenticated identity or trusted time.",
                                     color = JewelTheme.globalColors.text.info
@@ -314,14 +324,17 @@ fun DocumentScreen(
                         Text("${source.title}: ${source.snapshot?.status?.label} -> ${target.label}")
                         Text("Revision: ${source.snapshot?.revision}")
                         Text("This records a local lifecycle action, not a cryptographic signature or proof of reviewer authority.")
-                        if (target == DocumentStatus.InReview) Text("Content becomes read-only. Return to draft/rework is not available.")
+                        if (target == DocumentStatus.InReview) Text("Content becomes read-only until it is Effective and a new revision is requested.")
+                        if (target == DocumentStatus.Draft) Text("A new Draft revision opens in the editor. The Effective revision stays unchanged in history.")
                         if (target == DocumentStatus.Effective) Text("Internal Effective state only. No baseline merge, release record or external distribution.")
                     }
                 },
                 confirmButton = {
                     DefaultButton(onClick = {
                         confirmation = null
-                        scope.launch { state.transition(source, target) }
+                        scope.launch {
+                            if (target == DocumentStatus.Draft) state.revise(source) else state.transition(source, target)
+                        }
                     }) { Text("Confirm") }
                 },
                 dismissButton = { OutlinedButton(onClick = { confirmation = null }) { Text("Cancel") } },
@@ -401,7 +414,7 @@ internal fun actionLabel(target: DocumentStatus): String = when (target) {
     DocumentStatus.Effective -> "Publish"
     DocumentStatus.Obsolete -> "Mark obsolete"
     DocumentStatus.Superseded -> "Mark superseded"
-    DocumentStatus.Draft -> "Draft"
+    DocumentStatus.Draft -> "Request new revision"
 }
 
 @Composable

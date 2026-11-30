@@ -94,6 +94,11 @@ internal fun DocumentPresentation(
     onRendered: (DocumentRenderTiming) -> Unit = {},
 ) {
     val sourceStates = rememberSaveableStateHolder()
+    if (!tab.editable) {
+        // Published, in-review and historical revisions are only read; editing starts with a new revision.
+        Preview(project, tab, pageSetup, capabilities, cache, onExternalLink, onRendered, modifier)
+        return
+    }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             DocumentViewMode.entries.forEach { mode ->
