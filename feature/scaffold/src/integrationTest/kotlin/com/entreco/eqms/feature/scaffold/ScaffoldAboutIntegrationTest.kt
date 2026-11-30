@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import kotlin.test.*
 import org.junit.Test
+import com.entreco.eqms.tooling.compose.waitUntilDisplayed
 
 class ScaffoldAboutIntegrationTest : ScaffoldDocumentTestSupport(nativeIntegration = true) {
     @Test

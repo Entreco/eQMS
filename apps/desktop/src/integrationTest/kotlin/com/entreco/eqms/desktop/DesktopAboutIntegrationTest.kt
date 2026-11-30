@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import com.entreco.eqms.feature.scaffold.*
 import org.junit.Rule
 import org.junit.Test
+import com.entreco.eqms.tooling.compose.waitUntilDisplayed
 
 class DesktopAboutIntegrationTest {
     init {

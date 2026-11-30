@@ -105,4 +105,5 @@ dependencies {
 
     testImplementation(kotlin("test"))
     testImplementation(compose.desktop.uiTestJUnit4)
+    testImplementation(project(":tooling:compose-test"))
 }

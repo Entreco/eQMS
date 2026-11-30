@@ -6,6 +6,7 @@ import androidx.compose.ui.test.*
 import com.entreco.eqms.feature.ui.LocalDialogWindows
 import kotlin.test.*
 import org.junit.Test
+import com.entreco.eqms.tooling.compose.waitUntilDisplayed
 
 class DesktopChromeIntegrationTest : ScaffoldDocumentTestSupport(nativeIntegration = true) {
     private val projects = chromeTestProjects()
