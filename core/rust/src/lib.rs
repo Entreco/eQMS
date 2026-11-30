@@ -5,16 +5,19 @@ pub const fn version() -> &'static str {
 
 pub mod audit;
 pub mod branding;
+pub mod conformance;
 pub mod document;
 pub mod import;
 pub mod index;
 pub mod markdown;
 pub mod model;
 pub mod module;
+pub mod pdf;
 pub mod plugin;
 pub mod render;
 pub mod roles;
 pub mod search;
+pub mod style;
 pub mod template;
 pub mod workspace;
 

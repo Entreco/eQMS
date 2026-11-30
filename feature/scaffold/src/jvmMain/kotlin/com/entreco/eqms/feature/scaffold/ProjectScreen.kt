@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -24,6 +25,9 @@ import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.DefaultButton
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Divider
+import org.jetbrains.jewel.ui.component.Icon
+import org.jetbrains.jewel.ui.component.IconButton
+import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.component.Text
 
 typealias ProjectScreenLayout =
@@ -61,6 +65,7 @@ fun ProjectScreen(
     var error by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf<Boolean?>(null) }
+    var identityFor by remember { mutableStateOf<String?>(null) }
     var documentDirty by remember { mutableStateOf(false) }
     var documentBusy by remember { mutableStateOf(false) }
     val documentNavigation = remember { DocumentNavigationController() }
@@ -72,7 +77,10 @@ fun ProjectScreen(
     var chromeDialog by remember { mutableStateOf<DesktopCommand?>(null) }
     var aboutVisible by remember { mutableStateOf(false) }
     var aboutRequest by remember { mutableIntStateOf(0) }
-    val interactive = !busy && !documentBusy && creating == null &&
+    var branding by remember { mutableStateOf<BrandingPreview?>(null) }
+    val brand = branding?.tokens
+    var brandError by remember { mutableStateOf<String?>(null) }
+    val interactive = !busy && !documentBusy && creating == null && identityFor == null &&
         chromeDialog == null && !savingAppearance
 
     fun changeAppearance(value: Boolean) {
@@ -103,12 +111,17 @@ fun ProjectScreen(
         }
     }
 
-    fun openProject(path: String, create: Boolean, restoring: Boolean = false) {
+    fun openProject(path: String, create: Boolean, restoring: Boolean = false, branding: BrandingDraft? = null) {
         busy = true
         message = null
         scope.launch {
             try {
-                capabilities.openProject(path, create).fold(
+                val outcome = if (create && branding != null) {
+                    capabilities.createProject(path, branding)
+                } else {
+                    capabilities.openProject(path, create)
+                }
+                outcome.fold(
                     onSuccess = { opened ->
                         navigate {
                             project = opened
@@ -182,6 +195,17 @@ fun ProjectScreen(
         }
     }
 
+    LaunchedEffect(project, projectGeneration) {
+        branding = null
+        brandError = null
+        project?.let { opened ->
+            capabilities.projectBranding(opened).fold(
+                onSuccess = { branding = it },
+                onFailure = { brandError = "Project branding unavailable: ${it.message ?: "unknown error"}" },
+            )
+        }
+    }
+
     LaunchedEffect(closeRequested, interactive) {
         if (closeRequested && interactive) {
             navigate(onCloseConfirmed)
@@ -190,6 +214,7 @@ fun ProjectScreen(
     }
 
     IntUiTheme(isDark = dark) {
+        BrandTheme(brand) {
         if (aboutVisible) {
             AboutWindow(chrome, dark, aboutRequest, onClose = { aboutVisible = false })
         }
@@ -197,12 +222,18 @@ fun ProjectScreen(
             {
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("DutchDoxx", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    val openPath = project
+                    val shown = branding
+                    if (openPath != null && shown != null) {
+                        LogoPreview(shown, storedLogoPath(openPath, shown), Modifier.padding(4.dp), size = 24.dp)
+                    }
                     Text(
-                        project?.substringAfterLast('/')?.substringAfterLast('\\') ?: "Quality workspace",
+                        shown?.tokens?.name?.takeIf { openPath != null }
+                            ?: project?.substringAfterLast('/')?.substringAfterLast('\\') ?: "Quality workspace",
                         Modifier.weight(1f),
                         color = JewelTheme.globalColors.text.info,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -211,7 +242,9 @@ fun ProjectScreen(
             },
             {
                 Row(headerActionsModifier, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(enabled = interactive, onClick = { changeAppearance(!dark) }) { Text(if (dark) "Light theme" else "Dark theme") }
+                    IconButton(enabled = interactive, onClick = { chromeDialog = DesktopCommand.Settings }) {
+                        Icon(AllIconsKeys.General.Settings, contentDescription = "Settings", modifier = Modifier.size(18.dp))
+                    }
                 }
             },
             {
@@ -226,7 +259,7 @@ fun ProjectScreen(
                                         path, documents,
                                         onStateChanged = { dirty, working -> documentDirty = dirty; documentBusy = working },
                                         modifier = Modifier.fillMaxSize(),
-                                        workspaceBusy = busy || creating != null || chromeDialog != null || savingAppearance,
+                                        workspaceBusy = busy || creating != null || identityFor != null || chromeDialog != null || savingAppearance,
                                         navigation = documentNavigation,
                                     )
                                 }
@@ -246,6 +279,12 @@ fun ProjectScreen(
                             }
                         }
                         Divider(Orientation.Horizontal)
+                        brandError?.let {
+                            Text(it, Modifier.padding(horizontal = 16.dp), color = JewelTheme.globalColors.text.error)
+                        }
+                        brand?.warnings.orEmpty().forEach {
+                            Text("Branding warning: $it", Modifier.padding(horizontal = 16.dp))
+                        }
                         appearanceError?.let {
                             Text(it, Modifier.padding(horizontal = 16.dp), color = JewelTheme.globalColors.text.error)
                         }
@@ -259,10 +298,16 @@ fun ProjectScreen(
                                 if (documentBusy) "Document operation in progress" else if (documentDirty) "Draft has unsaved edits" else "Local workspace",
                                 color = JewelTheme.globalColors.text.info,
                             )
+                            ProductAttribution()
                         }
                         chromeDialog?.let { command ->
                             key(command) {
-                                ChromeDialog(
+                                if (command == DesktopCommand.Settings) ProjectSettingsDialog(
+                                    project, capabilities, branding, dark, savingAppearance, appearanceError,
+                                    onAppearance = ::changeAppearance,
+                                    onBrandingSaved = { branding = it },
+                                    onDismiss = { chromeDialog = null },
+                                ) else ChromeDialog(
                                     command, chrome, dark, savingAppearance, appearanceError,
                                     onAppearance = ::changeAppearance,
                                     onDismiss = { chromeDialog = null },
@@ -281,13 +326,29 @@ fun ProjectScreen(
                             },
                             onSelect = { path ->
                                 creating = null
-                                openProject(path, create)
+                                if (create) identityFor = path else openProject(path, create)
+                            },
+                        )
+                    }
+                    identityFor?.let { path ->
+                        BrandingDialog(
+                            capabilities = capabilities,
+                            folderName = path.substringAfterLast('/').substringAfterLast('\\'),
+                            onCancel = {
+                                identityFor = null
+                                error = false
+                                message = "Project selection cancelled."
+                            },
+                            onCreate = { draft ->
+                                identityFor = null
+                                openProject(path, create = true, branding = draft)
                             },
                         )
                     }
                 }
             },
         )
+        }
     }
 }
 
@@ -326,8 +387,10 @@ private fun DirectoryDialog(
     WorkspaceDialog(
         onDismissRequest = { if (!busy) onCancel() },
         title = { Text(if (create) "Create project" else "Open project") },
+        windowTitle = if (create) "Create project" else "Open project",
+        size = DpSize(680.dp, 580.dp),
         text = {
-            Column(Modifier.width(560.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 WorkspaceTextField(
                     value = path,
                     onValueChange = { path = it },
@@ -381,6 +444,7 @@ private fun DirectoryDialog(
         WorkspaceDialog(
             onDismissRequest = { if (!busy) newFolder = false },
             title = { Text("New folder") },
+            windowTitle = "New folder",
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     WorkspaceTextField(

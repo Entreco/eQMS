@@ -13,6 +13,39 @@ related:
 
 # Build and Run
 
+## Safe unit tests and CI-only native integration (EQMS-127)
+
+Local `:apps:desktop:test` and `check` exclude native application-window tests.
+Safe Compose component tests remain in the ordinary JVM suites. Run those with:
+
+```sh
+./gradlew :apps:desktop:test :feature:scaffold:jvmTest :feature:ui:jvmTest \
+  :feature:document:jvmTest :feature:search:jvmTest
+```
+
+`DesktopWindowNativeTest`, `DesktopWindowTest`, `DesktopNativeMenuTest`, and
+`DesktopJewelPreviewTest` live in desktop `src/integrationTest/kotlin`.
+`:apps:desktop:integrationTest` is **CI-only**: it rejects local execution,
+including direct IDE/JUnit launches, before initializing native windows.
+Do not run these tests on an active developer desktop or set CI markers locally.
+They open windows and the native input test controls the real OS pointer.
+
+The real About-dialog method from `DesktopLogoTest` also runs there as
+`DesktopAboutIntegrationTest`. Scaffold's `ScaffoldAboutIntegrationTest` and
+`DesktopChromeIntegrationTest` isolate four additional About-window methods
+under `:feature:scaffold:integrationTest`, with the same CI-only guards.
+Non-window logo/chrome/document regressions remain in ordinary unit suites.
+
+The Kotlin workflow runs safe JVM tests and a separate serial macOS/JBR 25
+native integration job on PRs and main pushes. Native CI builds `qms`, supplies
+synthetic preview directories and retains reports/screenshots. Missing native
+prerequisites, missing expected tests, failures or unexpected skips fail the job;
+they are not passing coverage. Historical evidence commands using the four
+classes under `test` describe older revisions, not the current execution policy.
+Native results and server-side required-check verification are recorded in
+[EQMS-127 evidence](../testing/evidence/EQMS-127.md); human review/testing remains
+separate from automated CI.
+
 ## Document reading and source modes (EQMS-083)
 
 Documents open in editable **Markdown**. The three top toolbar controls are
@@ -67,8 +100,25 @@ returns an unsaved body input digest, and never claims saved provenance.
 `--output html` returns escaped deterministic HTML (16 MiB output limit);
 local images use explicit unversioned/unavailable placeholders, not remote
 resource URLs. Native JSON uses outer schema 2 and semantic schema 2 with
-renderer `eqms-markdown-3`. PDF/DOCX generation remains separate roadmap work
-(#35/#33); desktop pagination does not implement those exports.
+renderer `eqms-markdown-3`. DOCX generation remains separate roadmap work
+(#33); desktop pagination does not implement DOCX export.
+
+### PDF export (EQMS-082)
+
+```sh
+qms document export-pdf <project> <document-id> [--revision <full-commit>] --file <out.pdf>
+qms document export-pdf-batch <project> <manifest.json> --output-dir <dir>
+```
+
+Exports exact saved revisions as deterministic text-only PDFs (base-14 fonts,
+WinAnsi; unsupported characters become `?` with a diagnostic) with a controlled
+output record: ID, revision, status, content hash and a lifecycle summary that
+states no cryptographic signature is recorded (EQMS-022 is not implemented).
+Outputs must be new files outside the project. The manifest is
+`{"schema_version":1,"release":"R-1","documents":[{"id":"DOC-…","revision":"<full-commit>"}]}`;
+batch export also writes `pdf-export-index.json` with manifest/PDF SHA-256 values
+and is not a signed release baseline (EQMS-042). PDFs are derived views, not
+approvals; see `docs/architecture/EQMS-082.md`.
 
 Paginated preview is derived UI presentation. Since schema v2 (EQMS-106) page
 setup is hashed document metadata: a metadata-only Save creates a new revision
@@ -80,10 +130,17 @@ platform/font changes can change the page count. Tables flow by rows; oversized
 indivisible blocks have a visible scrollable overflow diagnostic. Tables are
 edited as Markdown, not rich cells.
 
-Project branding (EQMS-107, CLI only; no UI yet):
+Project branding (EQMS-107 CLI; creation UI in EQMS-110; header, settings and accent in EQMS-111).
+In the desktop app, **File > New project** > choose a folder > **Project identity**
+sets name, logo (generated, Shuffle, or PNG via Browse) and accent with a live
+preview from `qms project branding preview`. The header shows
+`DutchDoxx | logo | project name`; the gear (Settings) button opens **Project
+Settings** (theme toggle and branding editor with explicit Save via
+`qms project branding set`); the project accent colours primary buttons:
 
 ```sh
 qms init <project> --name "Acme Medical" --accent auto
+qms project branding preview --name N [--seed TEXT | --logo-file logo.png] [--accent '#RRGGBB'|auto]  # writes nothing
 qms project branding show <project> [--json]
 qms project branding set <project> [--name N] [--accent '#RRGGBB'|auto] \
   [--seed TEXT | --logo-file logo.png]
@@ -93,7 +150,7 @@ Without recorded branding, `show` derives defaults from the directory name
 (`persisted:false`). Contrast warnings are advisory. See the
 [EQMS-107 design](../architecture/EQMS-107.md).
 
-Document templates (EQMS-112, CLI only; not yet bound to documents):
+Document templates (EQMS-112, CLI only):
 
 ```sh
 qms template validate template.json
@@ -105,6 +162,30 @@ qms template install <project> template.json [--asset logo.png ...]
 `install` adds an immutable version (journaled `template.installed`); a built-in
 `generic` template is always listed. See the
 [EQMS-112 design](../architecture/EQMS-112.md).
+
+Binding documents to templates (EQMS-113):
+
+```sh
+qms document create <project> --title T --type SOP        # or --template <id> [--template-version N]
+qms document set-template <project> <doc-id> --expected <rev> --template <id>   # or --clear
+```
+
+`create` pins the template version and hash in the document metadata and seeds
+page setup and (for an empty body) the scaffold; explicit page options win.
+`set-template` is a Draft-only, journaled change. See the
+[EQMS-113 design](../architecture/EQMS-113.md).
+
+Template structure conformance (EQMS-114):
+
+```sh
+qms document check <project> <doc-id> [--revision <rev>]
+```
+
+Reports advisory warnings (missing required section, wrong level or order,
+unbound/missing/changed template pin) in the `findings` array of the `--json`
+envelope. `create`, `save` and `set-template` of a pinned document add the same
+warnings but still succeed. Warnings are not approval or compliance evidence.
+See the [EQMS-114 design](../architecture/EQMS-114.md).
 
 For an explicit page boundary, put `<!-- pagebreak -->` alone on a top-level
 line, separated from surrounding paragraphs by blank lines, or use **Insert
@@ -275,6 +356,11 @@ python3 scripts/generate_desktop_icons.py --check
 Use an isolated Python environment for this optional tool; Cairo is not needed.
 Package each installer on its target OS; configuring icons does not validate
 Windows/Linux installation or replace manual launcher/About visual review.
+
+The About window shows the DutchDoxx wordmark, version, author, a licence
+notice (currently "not yet specified") and a fixed "Powered by DutchDoxx"
+attribution, repeated in the status footer. See the
+[EQMS-108 design](../architecture/EQMS-108.md) for naming rules.
 
 The desktop application is named **DutchDoxx**; the repository, workspace
 formats, and native `qms` CLI keep their eQMS names. On macOS the native

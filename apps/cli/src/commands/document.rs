@@ -7,6 +7,7 @@ pub(crate) fn command() -> Command {
         .about("Create, save and inspect document drafts")
         .subcommand_required(true)
         .subcommands(super::render::commands())
+        .subcommands(super::pdf::commands())
         .subcommand(
             operation("validate")
                 .about("Check exact canonical v1 Markdown (no workspace)")
@@ -21,7 +22,48 @@ pub(crate) fn command() -> Command {
                     arg.help("v1 Markdown file, or - for UTF-8 stdin")
                 }),
         )
-        .subcommand(page_arguments(operation("create").arg(title_argument())))
+        .subcommand(page_arguments(
+            operation("create")
+                .arg(title_argument())
+                .arg(
+                    Arg::new("type")
+                        .long("type")
+                        .conflicts_with("template")
+                        .help("Scaffold from the installed template for this document type"),
+                )
+                .arg(
+                    Arg::new("template")
+                        .long("template")
+                        .help("Scaffold from this installed template id (latest version)"),
+                )
+                .arg(template_version_argument().requires("template")),
+        ))
+        .subcommand(
+            operation("check")
+                .about("Report template structure findings for a document (advisory, read-only)")
+                .arg(Arg::new("id").required(true))
+                .arg(Arg::new("revision").long("revision")),
+        )
+        .subcommand(
+            operation("set-template")
+                .about("Change or clear a Draft's template pin (journaled; content is kept)")
+                .arg(Arg::new("id").required(true))
+                .arg(Arg::new("expected").long("expected").required(true))
+                .arg(
+                    Arg::new("template")
+                        .long("template")
+                        .required_unless_present("clear")
+                        .help("Installed template id (latest version unless --template-version)"),
+                )
+                .arg(template_version_argument().requires("template"))
+                .arg(
+                    Arg::new("clear")
+                        .long("clear")
+                        .action(clap::ArgAction::SetTrue)
+                        .conflicts_with("template")
+                        .help("Remove the template pin"),
+                ),
+        )
         .subcommand(
             operation("import")
                 .about("Import existing Markdown files as Draft documents (lossless, idempotent)")
@@ -65,6 +107,13 @@ pub(crate) fn command() -> Command {
                 .arg(Arg::new("from").required(true))
                 .arg(Arg::new("to").required(true)),
         )
+}
+
+fn template_version_argument() -> Arg {
+    Arg::new("template-version")
+        .long("template-version")
+        .value_parser(clap::value_parser!(u32).range(1..))
+        .help("Exact template version instead of the latest")
 }
 
 fn title_argument() -> Arg {
@@ -167,21 +216,51 @@ fn page_override(
     Some(page)
 }
 
+fn has_template(args: &ArgMatches) -> bool {
+    args.contains_id("type") || args.contains_id("template")
+}
+
+fn selector(args: &ArgMatches) -> eqms_core::document::TemplateSelector<'_> {
+    match args.get_one::<String>("template") {
+        Some(id) => eqms_core::document::TemplateSelector::Id {
+            id,
+            version: args.get_one::<u32>("template-version").copied(),
+        },
+        None => eqms_core::document::TemplateSelector::DocumentType(
+            args.get_one::<String>("type").expect("type or template"),
+        ),
+    }
+}
+
 fn operation(name: &'static str) -> Command {
     Command::new(name).arg(Arg::new("path").required(true))
 }
 
+#[cfg(test)]
 pub(crate) fn run(
     matches: &ArgMatches,
     json: bool,
     input: &mut dyn Read,
 ) -> Result<String, String> {
+    run_with_findings(matches, json, input).map(|(text, _)| text)
+}
+
+/// Like `run`, also returning advisory findings for the JSON envelope. In text mode the
+/// findings are appended to the output as `warning:` lines instead.
+pub(crate) fn run_with_findings(
+    matches: &ArgMatches,
+    json: bool,
+    input: &mut dyn Read,
+) -> Result<(String, Vec<serde_json::Value>), String> {
     let (operation, args) = matches.subcommand().expect("required document operation");
     if matches!(operation, "validate" | "format") {
-        return super::markdown::run(operation, args, json, input);
+        return super::markdown::run(operation, args, json, input).map(|text| (text, Vec::new()));
+    }
+    if matches!(operation, "export-pdf" | "export-pdf-batch") {
+        return super::pdf::run(operation, args, json).map(|text| (text, Vec::new()));
     }
     if matches!(operation, "render" | "render-buffer" | "render-asset") {
-        return super::render::run(operation, args, json, input);
+        return super::render::run(operation, args, json, input).map(|text| (text, Vec::new()));
     }
     let value = |name: &str| {
         args.get_one::<String>(name)
@@ -190,15 +269,23 @@ pub(crate) fn run(
     };
     let docs = eqms_core::document::Documents::open(value("path")).map_err(|e| e.to_string())?;
     if operation == "import" {
-        return import(&docs, args, json);
+        return import(&docs, args, json).map(|text| (text, Vec::new()));
     }
+    let mut findings = Vec::new();
     let data = match operation {
         "create" | "save" => {
             let mut body = String::new();
             input
                 .read_to_string(&mut body)
                 .map_err(|e| format!("cannot read UTF-8 document body: {e}"))?;
-            let document = if operation == "create" {
+            let document = if operation == "create" && has_template(args) {
+                let stored = docs
+                    .resolve_template(selector(args))
+                    .map_err(|e| e.to_string())?;
+                let seeded = eqms_core::document::Documents::seed_page(&stored.template);
+                let page = page_override(args, seeded);
+                docs.create_with_template(value("title"), &body, page.as_ref(), &stored)
+            } else if operation == "create" {
                 match page_override(args, Default::default()) {
                     Some(page) => docs.create_with_page(value("title"), &body, &page),
                     None => docs.create(value("title"), &body),
@@ -219,7 +306,33 @@ pub(crate) fn run(
                 }
             }
             .map_err(|e| e.to_string())?;
+            findings = pinned_findings(&docs, &document)?;
             serde_json::to_value(document)
+        }
+        "set-template" => {
+            let stored = if args.get_flag("clear") {
+                None
+            } else {
+                Some(
+                    docs.resolve_template(selector(args))
+                        .map_err(|e| e.to_string())?,
+                )
+            };
+            let document = docs
+                .set_template(value("id"), value("expected"), stored.as_ref())
+                .map_err(|e| e.to_string())?;
+            findings = pinned_findings(&docs, &document)?;
+            serde_json::to_value(document)
+        }
+        "check" => {
+            let report = docs
+                .conformance(
+                    value("id"),
+                    args.get_one::<String>("revision").map(String::as_str),
+                )
+                .map_err(|e| e.to_string())?;
+            findings = finding_values(&report.findings)?;
+            serde_json::to_value(report)
         }
         "transition" => {
             let target = value("to").parse::<eqms_core::document::LifecycleState>()?;
@@ -256,7 +369,39 @@ pub(crate) fn run(
         _ => unreachable!("known document operation"),
     }
     .map_err(|e| e.to_string())?;
-    output::document(data, json)
+    let mut text = output::document(data, json)?;
+    if json {
+        return Ok((text, findings));
+    }
+    for finding in &findings {
+        text.push_str(&format!(
+            "\nwarning: {}: {}",
+            finding["code"].as_str().unwrap_or_default(),
+            finding["message"].as_str().unwrap_or_default()
+        ));
+    }
+    Ok((text, Vec::new()))
+}
+
+fn finding_values(
+    findings: &[eqms_core::conformance::Finding],
+) -> Result<Vec<serde_json::Value>, String> {
+    findings
+        .iter()
+        .map(|finding| serde_json::to_value(finding).map_err(|e| e.to_string()))
+        .collect()
+}
+
+/// Warnings for a saved document; unbound documents behave as before and add none.
+fn pinned_findings(
+    docs: &eqms_core::document::Documents,
+    document: &eqms_core::document::Document,
+) -> Result<Vec<serde_json::Value>, String> {
+    if document.template.is_none() {
+        return Ok(Vec::new());
+    }
+    let report = docs.check_document(document).map_err(|e| e.to_string())?;
+    finding_values(&report.findings)
 }
 
 fn import(
