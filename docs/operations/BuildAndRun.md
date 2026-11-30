@@ -282,8 +282,10 @@ and [workspace/index contract](../architecture/EQMS-005.md) for related behavior
     Existing prototype databases are not deleted or migrated.
 - Desktop app (build the native CLI first; Gradle `run` and `hotRun` use the
   repository's absolute `target/release/qms` path, or `qms.exe` on Windows,
-  unless `EQMS_QMS_PATH` explicitly selects another executable):
-  - `cargo build --workspace --release --locked`
+  unless `EQMS_QMS_PATH` explicitly selects another executable; Gradle runs
+  `cargo build --release --locked -p eqms-cli` first for the default path, so
+  a stale executable is not used. An explicit `EQMS_QMS_PATH` is not rebuilt):
+  - `cargo build --workspace --release --locked` (optional; done by Gradle)
   - `./gradlew :apps:desktop:run`
   - `./gradlew :apps:desktop:hotRun`
 - Web Wasm app (dev server):
