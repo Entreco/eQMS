@@ -5,6 +5,7 @@ import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class WorkspaceCliTest {
     @Test
@@ -89,9 +90,14 @@ class WorkspaceCliTest {
     @Test
     fun usageErrorWithoutCommandSurfacesCliMessage() {
         val output = failure("x", "INVALID_ARGUMENT", "bad option").replace("\"command\":\"x\"", "\"command\":null")
-        val result = WorkspaceCli("qms-test", RecordingExecutor(ProcessResult(2, output)))
-            .execute(WorkspaceOperation.Open, Path.of("/tmp/project"))
+        val compatible = ProcessExecutor { _, args ->
+            if (args == listOf("--version", "--json")) ProcessResult(0, compatibleQmsVersion) else ProcessResult(2, output)
+        }
+        val result = WorkspaceCli("qms-test", compatible).execute(WorkspaceOperation.Open, Path.of("/tmp/project"))
         assertEquals(WorkspaceCommandResult.Failure("bad option"), result)
+        val outdated = WorkspaceCli("qms-test", RecordingExecutor(ProcessResult(2, output)))
+            .execute(WorkspaceOperation.Open, Path.of("/tmp/project"))
+        assertTrue((outdated as WorkspaceCommandResult.Failure).message.contains("out of date"))
         val operational = output.replace("INVALID_ARGUMENT", "OPERATION_FAILED")
         assertEquals(
             WorkspaceCommandResult.Failure("qms returned a response for an unexpected command."),

@@ -307,6 +307,10 @@ internal class DesktopDocumentCapabilities(
                 require(response.stringValue("status") == "error") {
                     "qms $command failed (${result.exitCode})."
                 }
+                if (response.isCliUsageError(result.exitCode)) {
+                    QmsCompatibility.outdatedMessage(executable) { executor.execute(executable, it, null) }
+                        ?.let { throw IOException(it) }
+                }
                 val message = response.errorMessage() ?: "qms $command failed (${result.exitCode})."
                 if (command == "search" &&
                     (response["error"] as? JsonObject)?.stringValue("code") == "OPERATION_FAILED" &&

@@ -77,6 +77,10 @@ internal class WorkspaceCli(
                     "qms ${operation.command} failed with exit code ${result.exitCode}.",
                 )
             }
+            if (response.isCliUsageError(result.exitCode)) {
+                QmsCompatibility.outdatedMessage(executable) { processExecutor.execute(executable, it) }
+                    ?.let { return WorkspaceCommandResult.Failure(it) }
+            }
             return WorkspaceCommandResult.Failure(
                 response.errorMessage()
                     ?: "qms ${operation.command} failed with exit code ${result.exitCode}.",

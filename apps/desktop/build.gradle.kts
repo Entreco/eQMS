@@ -85,7 +85,22 @@ val qmsExecutable = providers.environmentVariable("EQMS_QMS_PATH")
     .filter { it.isNotBlank() }
     .getOrElse(rootProject.layout.projectDirectory.file("target/release/$qmsExecutableName").asFile.absolutePath)
 
+// Stale executables caused `unexpected argument` errors, so a default executable is rebuilt before it is used.
+val usesDefaultQms = providers.environmentVariable("EQMS_QMS_PATH").filter { it.isNotBlank() }.map { false }.orElse(true)
+val buildQms by tasks.registering(Exec::class) {
+    description = "Builds the native qms CLI the desktop app runs against."
+    group = "build"
+    workingDir = rootProject.layout.projectDirectory.asFile
+    val cargoBin = File(System.getProperty("user.home"), ".cargo/bin")
+    environment("PATH", "${System.getenv("PATH").orEmpty()}${File.pathSeparator}${cargoBin}")
+    commandLine("cargo", "build", "--release", "--locked", "-p", "eqms-cli")
+    onlyIf { usesDefaultQms.get() }
+}
+
+tasks.withType<Test>().configureEach { dependsOn(buildQms) }
+
 tasks.withType<JavaExec>().configureEach {
+    dependsOn(buildQms)
     environment("EQMS_QMS_PATH", qmsExecutable)
     if (name.startsWith("hotRun")) {
         systemProperty("apple.awt.application.name", "DutchDoxx")

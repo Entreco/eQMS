@@ -269,6 +269,13 @@ fn structured_version() {
         assert_cli_envelope(&value, "ok");
         assert_eq!(value["command"], "version");
         assert_eq!(value["data"]["version"], eqms_core::version());
+        let capabilities = value["data"]["capabilities"].as_array().unwrap();
+        for expected in ["document.render.style", "document.render-buffer.project"] {
+            assert!(
+                capabilities.iter().any(|item| item == expected),
+                "{expected}"
+            );
+        }
         assert_eq!(value["error"], serde_json::Value::Null);
     }
 }

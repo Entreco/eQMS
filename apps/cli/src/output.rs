@@ -101,9 +101,13 @@ impl Response {
     }
 }
 
+/// Features a desktop client can probe so it can detect a stale executable.
+pub(crate) const CAPABILITIES: [&str; 2] =
+    ["document.render.style", "document.render-buffer.project"];
+
 pub(crate) fn version(json: bool) -> String {
     if json {
-        json!({ "version": eqms_core::version() }).to_string()
+        json!({ "version": eqms_core::version(), "capabilities": CAPABILITIES }).to_string()
     } else {
         format!("qms {}", eqms_core::version())
     }

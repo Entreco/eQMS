@@ -147,14 +147,27 @@ class DesktopDocumentCapabilitiesTest {
         fun envelope(status: String, command: String, code: String) =
             """{"schema_version":2,"status":"$status","command":$command,"timestamp_unix_ms":1792600000000,"findings":[],"references":[],"data":null,"error":{"code":"$code","message":"unexpected argument '--page-size'"}}"""
         fun save(exit: Int, output: String) = runBlocking {
-            DesktopDocumentCapabilities("qms", DocumentExecutor { _, _, _ -> ProcessResult(exit, output) })
-                .saveDocument("project", id, revision, "Policy", "edits").exceptionOrNull()?.message
+            DesktopDocumentCapabilities("qms", DocumentExecutor { _, args, _ ->
+                if (args == listOf("--version", "--json")) ProcessResult(0, compatibleQmsVersion) else ProcessResult(exit, output)
+            }).saveDocument("project", id, revision, "Policy", "edits").exceptionOrNull()?.message
         }
         assertEquals("unexpected argument '--page-size'", save(2, envelope("error", "null", "INVALID_ARGUMENT")))
         val unexpected = "Invalid qms response: qms returned a response for an unexpected command."
         assertEquals(unexpected, save(1, envelope("error", "\"document.create\"", "OPERATION_FAILED")))
         assertEquals(unexpected, save(1, envelope("error", "null", "OPERATION_FAILED")))
         assertEquals(unexpected, save(0, envelope("error", "null", "INVALID_ARGUMENT")))
+    }
+
+    @Test
+    fun usageErrorFromAnOutdatedQmsExplainsHowToRebuild() = runBlocking {
+        val usage = """{"schema_version":2,"status":"error","command":null,"timestamp_unix_ms":1792600000000,"findings":[],"references":[],"data":null,"error":{"code":"INVALID_ARGUMENT","message":"unexpected argument '--style' found"}}"""
+        val capabilities = DesktopDocumentCapabilities("qms", DocumentExecutor { _, args, _ ->
+            if (args == listOf("--version", "--json")) ProcessResult(0, """{"schema_version":2,"status":"ok","command":"version","timestamp_unix_ms":1,"findings":[],"references":[],"data":{"version":"0.1.0"},"error":null}""")
+            else ProcessResult(2, usage)
+        })
+        val message = capabilities.saveDocument("project", id, revision, "Policy", "edits").exceptionOrNull()?.message.orEmpty()
+        assertTrue("out of date" in message && "cargo build --release -p eqms-cli" in message, message)
+        assertTrue(QmsCompatibility.required.all { it in message }, message)
     }
 
     @Test
