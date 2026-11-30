@@ -46,6 +46,7 @@ kotlin {
         jvmTest.dependencies {
             implementation(kotlin("test"))
             implementation(compose.desktop.uiTestJUnit4)
+            implementation(project(":tooling:compose-test"))
             implementation(compose.desktop.currentOs) { exclude(group = "org.jetbrains.compose.material") }
         }
     }
