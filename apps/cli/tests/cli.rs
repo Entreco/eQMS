@@ -270,7 +270,11 @@ fn structured_version() {
         assert_eq!(value["command"], "version");
         assert_eq!(value["data"]["version"], eqms_core::version());
         let capabilities = value["data"]["capabilities"].as_array().unwrap();
-        for expected in ["document.render.style", "document.render-buffer.project"] {
+        for expected in [
+            "document.render.style",
+            "document.render-buffer.project",
+            "document.revise",
+        ] {
             assert!(
                 capabilities.iter().any(|item| item == expected),
                 "{expected}"
@@ -862,4 +866,73 @@ fn branding_preview_matches_what_init_records() {
         assert_eq!(shown.1["data"][field], preview.1["data"][field], "{field}");
     }
     std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
+fn document_revise_reopens_an_effective_document_as_a_new_draft() {
+    let root = std::env::temp_dir().join(format!(
+        "eqms-cli-revise-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir(&root).unwrap();
+    let invoke = |args: &[&str]| {
+        let mut command = qms_with_test_identity();
+        command
+            .args(["--json", "document", args[0]])
+            .arg(&root)
+            .args(&args[1..]);
+        let output = command.output().unwrap();
+        let text = if output.status.success() {
+            &output.stdout
+        } else {
+            &output.stderr
+        };
+        (
+            output.status.code(),
+            serde_json::from_slice::<serde_json::Value>(text).unwrap(),
+        )
+    };
+    assert!(
+        qms_with_test_identity()
+            .arg("init")
+            .arg(&root)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let (_, created) = invoke(&["create", "--title", "Policy"]);
+    let id = created["data"]["id"].as_str().unwrap().to_owned();
+    let mut revision = created["data"]["revision"].as_str().unwrap().to_owned();
+    assert_eq!(invoke(&["revise", &id, "--expected", &revision]).0, Some(1));
+    for state in ["In Review", "Approved", "Effective"] {
+        let (code, result) = invoke(&["transition", &id, "--expected", &revision, "--to", state]);
+        assert_eq!(code, Some(0));
+        revision = result["data"]["revision"].as_str().unwrap().to_owned();
+    }
+    assert_eq!(
+        invoke(&["transition", &id, "--expected", &revision, "--to", "Draft"]).0,
+        Some(1)
+    );
+    let (code, revised) = invoke(&["revise", &id, "--expected", &revision]);
+    assert_eq!(code, Some(0));
+    assert_eq!(revised["command"], "document.revise");
+    assert_eq!(revised["data"]["status"], "Draft");
+    let draft = revised["data"]["revision"].as_str().unwrap().to_owned();
+    assert_eq!(invoke(&["revise", &id, "--expected", &draft]).0, Some(1));
+    let (_, published) = invoke(&["show", &id, "--revision", &revision]);
+    assert_eq!(published["data"]["status"], "Effective");
+    let (_, lifecycle) = invoke(&["lifecycle-history", &id]);
+    let last = lifecycle["data"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (last["from_status"].as_str(), last["to_status"].as_str()),
+        (Some("Effective"), Some("Draft"))
+    );
+    let _ = std::fs::remove_dir_all(&root);
 }

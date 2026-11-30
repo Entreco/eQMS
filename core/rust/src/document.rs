@@ -82,6 +82,7 @@ impl LifecycleState {
                 | (Self::Approved, Self::Effective)
                 | (Self::Effective, Self::Obsolete)
                 | (Self::Effective, Self::Superseded)
+                | (Self::Effective, Self::Draft)
         )
     }
 }
@@ -804,18 +805,47 @@ impl Documents {
         expected: &str,
         target: LifecycleState,
     ) -> Result<Document, WorkspaceError> {
+        if target == LifecycleState::Draft {
+            return Err(error(
+                "a document returns to Draft only through a new revision request (revise)",
+            ));
+        }
+        self.change_state(id, expected, target)
+    }
+
+    /// Opens a new Draft revision of an Effective document (EQMS-129). The Effective
+    /// revision stays in history unchanged; the content is carried over until saved.
+    pub fn revise(&self, id: &str, expected: &str) -> Result<Document, WorkspaceError> {
+        self.change_state(id, expected, LifecycleState::Draft)
+    }
+
+    fn change_state(
+        &self,
+        id: &str,
+        expected: &str,
+        target: LifecycleState,
+    ) -> Result<Document, WorkspaceError> {
+        let revising = target == LifecycleState::Draft;
         let _lock = self.workspace.acquire_lock()?;
         self.verify_baseline()?;
         let current = self.head(id)?;
         if expected != current {
-            return Err(error(
-                "document changed since it was opened; reopen before transitioning (no lifecycle state was changed)",
-            ));
+            return Err(error(if revising {
+                "document changed since it was opened; reopen before requesting a revision (no lifecycle state was changed)"
+            } else {
+                "document changed since it was opened; reopen before transitioning (no lifecycle state was changed)"
+            }));
         }
         let verified = self.verified_history(id, &current)?;
         let previous = &verified.documents[0];
         let from = LifecycleState::from_str(&previous.status).map_err(error)?;
         if !from.allows(target) {
+            if revising {
+                return Err(error(format!(
+                    "only an Effective document can be revised; this document is {}",
+                    from.as_str()
+                )));
+            }
             return Err(error(format!(
                 "invalid document lifecycle transition: {} -> {}",
                 from.as_str(),
@@ -1808,6 +1838,59 @@ mod tests {
         assert_eq!(fs::read(f.0.join(JOURNAL)).unwrap(), journal);
         assert_eq!(fs::read_to_string(f.0.join("untracked")).unwrap(), "keep");
         Workspace::open(&f.0).unwrap().verify().unwrap();
+    }
+
+    #[test]
+    fn revise_reopens_only_an_effective_document_and_keeps_the_published_revision() {
+        let f = Fixture::new();
+        let docs = f.docs();
+        let draft = docs.create("Policy", "published text\n").unwrap();
+        assert!(docs.revise(&draft.id, &draft.revision).is_err());
+        let mut current = draft.clone();
+        for target in [
+            LifecycleState::InReview,
+            LifecycleState::Approved,
+            LifecycleState::Effective,
+        ] {
+            assert!(docs.revise(&draft.id, &current.revision).is_err());
+            current = docs
+                .transition(&draft.id, &current.revision, target)
+                .unwrap();
+        }
+        let published = current;
+        assert!(
+            docs.transition(&draft.id, &published.revision, LifecycleState::Draft)
+                .is_err()
+        );
+        assert!(docs.revise(&draft.id, &draft.revision).is_err());
+
+        let revised = docs.revise(&draft.id, &published.revision).unwrap();
+        assert_eq!(revised.status, "Draft");
+        assert_eq!(revised.body, published.body);
+        assert_eq!(revised.content_hash, published.content_hash);
+        assert_ne!(revised.revision, published.revision);
+        assert!(docs.revise(&draft.id, &revised.revision).is_err());
+
+        let saved = docs
+            .save(&draft.id, &revised.revision, "Policy", "new text\n")
+            .unwrap();
+        assert_eq!(saved.status, "Draft");
+        let reopened = Documents::open(&f.0).unwrap();
+        let kept = reopened.show(&draft.id, Some(&published.revision)).unwrap();
+        assert_eq!(kept, published);
+        assert_eq!(reopened.show(&draft.id, None).unwrap(), saved);
+        let events = reopened.lifecycle_history(&draft.id).unwrap();
+        let last = events.last().unwrap();
+        assert_eq!(
+            (last.from_status.as_str(), last.to_status.as_str()),
+            ("Effective", "Draft")
+        );
+        assert_eq!(last.revision, revised.revision);
+        let after = reopened
+            .transition(&draft.id, &saved.revision, LifecycleState::InReview)
+            .unwrap();
+        assert_eq!(after.status, "In Review");
+        assert!(crate::audit::verify_ledger(&f.0, None).is_ok());
     }
 
     #[test]

@@ -50,6 +50,9 @@ interface DocumentCapabilities : SearchCapabilities {
     suspend fun openDocumentLink(target: String): Result<Unit> =
         Result.failure(UnsupportedOperationException("External link opening is not configured."))
     suspend fun transitionDocument(project: String, document: DocumentSnapshot, target: DocumentStatus): Result<DocumentSnapshot>
+    /** Opens a new Draft revision of an Effective document; the Effective revision stays in history. */
+    suspend fun reviseDocument(project: String, document: DocumentSnapshot): Result<DocumentSnapshot> =
+        Result.failure(UnsupportedOperationException("Requesting a new revision is not configured."))
     suspend fun documentLifecycleHistory(project: String, id: String): Result<List<DocumentLifecycleEvent>>
     suspend fun listDocuments(project: String): Result<List<DocumentSnapshot>>
     suspend fun createDocument(

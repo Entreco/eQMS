@@ -166,6 +166,16 @@ internal class DesktopDocumentCapabilities(
             }
         }
 
+    override suspend fun reviseDocument(project: String, document: DocumentSnapshot): Result<DocumentSnapshot> =
+        operation("revise", project, listOf(document.id, "--expected", document.revision)) {
+            snapshot(it).also { updated ->
+                require(updated.id == document.id && updated.status == DocumentStatus.Draft && updated.revision != document.revision &&
+                    updated.contentHash == document.contentHash && updated.title == document.title && updated.body == document.body) {
+                    "qms returned an unexpected revision request."
+                }
+            }
+        }
+
     override suspend fun documentLifecycleHistory(project: String, id: String): Result<List<DocumentLifecycleEvent>> =
         operation("lifecycle-history", project, listOf(id)) { data ->
             lifecycleEvents(data)
