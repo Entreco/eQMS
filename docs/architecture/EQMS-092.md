@@ -139,7 +139,8 @@ availability is advisory: Draft -> Submit for review, In Review -> Approve,
 Approved -> Publish (Effective), Effective -> Mark obsolete/Mark superseded.
 All actions require confirmation and a clean, saved, latest tab. Historical
 and terminal tabs cannot transition. After submission content is read-only;
-rework is unavailable. The Review tool explains these restrictions.
+rework is unavailable in the desktop until EQMS-130 (the CLI `revise` command
+exists, EQMS-129). The Review tool explains these restrictions.
 
 Publish is only the existing internal Effective state: no baseline merge,
 immutable release record, external distribution or regulatory acceptance.

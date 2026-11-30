@@ -568,7 +568,8 @@ revision token. No draft-specific repair/reset command is needed.
 
 The right **Review** tool exposes **Submit for review**, **Approve** and
 **Publish**, each with confirmation on a clean saved latest document. Submission
-makes content read-only; return to draft/rework is not available. **Publish**
+makes content read-only; the only return to Draft is `qms document revise`
+(Effective documents, CLI; the desktop button follows in EQMS-130). **Publish**
 sets internal **Effective** status only: no controlled-baseline merge, immutable
 release record or external distribution. Effective documents can be marked
 **Obsolete** or **Superseded**; those states are terminal. Historical tabs
