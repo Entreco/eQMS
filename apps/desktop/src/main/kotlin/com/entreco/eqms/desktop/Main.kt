@@ -147,10 +147,15 @@ private fun parseResponse(output: String): JsonObject? =
         null
     }
 
-internal fun executeProcess(executable: String, arguments: List<String>, input: String? = null): ProcessResult {
-    val process = ProcessBuilder(listOf(executable) + arguments)
-        .redirectErrorStream(true)
-        .start()
+internal fun executeProcess(
+    executable: String,
+    arguments: List<String>,
+    input: String? = null,
+    environment: Map<String, String> = emptyMap(),
+): ProcessResult {
+    val builder = ProcessBuilder(listOf(executable) + arguments).redirectErrorStream(true)
+    builder.environment().putAll(environment)
+    val process = builder.start()
     val writeError = java.util.concurrent.atomic.AtomicReference<IOException?>()
     val readError = java.util.concurrent.atomic.AtomicReference<IOException?>()
     val output = java.util.concurrent.atomic.AtomicReference("")

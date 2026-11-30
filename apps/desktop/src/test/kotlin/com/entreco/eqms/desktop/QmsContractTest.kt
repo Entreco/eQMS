@@ -20,13 +20,17 @@ class QmsContractTest {
         check(Files.isExecutable(Path.of(it))) { "qms executable missing at $it: run cargo build --release -p eqms-cli." }
     }
 
+    // CI hosts have no git identity, which qms init and document commits require.
+    private val identity = mapOf(
+        "GIT_AUTHOR_NAME" to "Contract Test", "GIT_AUTHOR_EMAIL" to "contract@example.invalid",
+        "GIT_COMMITTER_NAME" to "Contract Test", "GIT_COMMITTER_EMAIL" to "contract@example.invalid",
+    )
+
     private fun project(): String {
         val dir = Files.createTempDirectory("eqms-contract")
-        val init = WorkspaceCli(executable).execute(WorkspaceOperation.Create, dir)
+        val cli = WorkspaceCli(executable, ProcessExecutor { command, args -> executeProcess(command, args, null, identity) })
+        val init = cli.execute(WorkspaceOperation.Create, dir)
         assertTrue(init is WorkspaceCommandResult.Success, "$init")
-        for ((key, value) in listOf("user.name" to "Contract Test", "user.email" to "contract@example.invalid")) {
-            assertEquals(0, executeProcess("git", listOf("-C", dir.toString(), "config", key, value)).exitCode)
-        }
         return dir.toString()
     }
 
@@ -38,7 +42,7 @@ class QmsContractTest {
     @Test
     fun createRenderBufferRenderSavedAndTemplatePreviewWorkAgainstTheRealCli() = runBlocking {
         val project = project()
-        val documents = DesktopDocumentCapabilities(executable)
+        val documents = DesktopDocumentCapabilities(executable, DocumentExecutor { command, args, input -> executeProcess(command, args, input, identity) })
         val created = documents.createDocument(project, "Contract", "# Heading\n\nBody\n", DocumentPageSetup()).getOrThrow()
 
         val buffer = documents.renderBuffer(project, "Contract", "# Heading\n", StyleRequest()).getOrThrow()

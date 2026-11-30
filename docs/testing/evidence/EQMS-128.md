@@ -24,6 +24,15 @@ evidence. Manual review/testing remains pending.
 | `cargo test -p eqms-cli --locked` | all suites pass (includes T128-01) |
 | `./gradlew --no-daemon :apps:desktop:test` | pass; `buildQms` ran; includes T128-02 and T128-03 |
 
+## CI failure and fix
+
+First CI run (Kotlin) failed `QmsContractTest` because hosted runners have no
+git identity and `qms init` requires one. Reproduced locally with
+`GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1`; the test now passes an
+explicit synthetic author/committer environment to the child process. With
+that isolation `./gradlew :apps:desktop:test --rerun` passes (fix revision is
+the commit following `43f6c36`; re-check CI on the PR).
+
 ## Observations and limitations
 
 - Root cause confirmed: `target/release/qms` (Nov 15) lacked `--style`,
