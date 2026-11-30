@@ -93,9 +93,15 @@ pub(crate) fn command() -> Command {
                 .arg(Arg::new("expected").long("expected").required(true))
                 .arg(
                     Arg::new("to").long("to").required(true).help(
-                        "Target state: In Review, Approved, Effective, Obsolete, or Superseded",
+                        "Target state: In Review, Approved, Effective, Obsolete, or Superseded (use revise to reopen)",
                     ),
                 ),
+        )
+        .subcommand(
+            operation("revise")
+                .about("Open a new Draft revision of an Effective document")
+                .arg(Arg::new("id").required(true))
+                .arg(Arg::new("expected").long("expected").required(true)),
         )
         .subcommand(operation("status").arg(Arg::new("id").required(true)))
         .subcommand(operation("lifecycle-history").arg(Arg::new("id").required(true)))
@@ -341,6 +347,10 @@ pub(crate) fn run_with_findings(
                     .map_err(|e| e.to_string())?,
             )
         }
+        "revise" => serde_json::to_value(
+            docs.revise(value("id"), value("expected"))
+                .map_err(|e| e.to_string())?,
+        ),
         "list" => serde_json::to_value(docs.list().map_err(|e| e.to_string())?),
         "show" | "status" => {
             let revision = if operation == "show" {

@@ -37,7 +37,8 @@ document draft ref and its journal; they do not append to the baseline journal
 or change the project working tree or index. Existing journal/hash verification
 and draft-ref isolation remain authoritative. Content saves are accepted only
 while the document is Draft, so later content changes cannot silently bypass
-the lifecycle or imply a rework transition.
+the lifecycle or imply a rework transition. EQMS-129 adds the one explicit,
+audited exception: `revise` (Effective -> Draft) opens a new Draft revision.
 
 Every transition requires the revision the caller observed. The operation
 checks the current revision while holding the repository's existing mutation

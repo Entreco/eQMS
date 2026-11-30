@@ -10,7 +10,7 @@ import kotlinx.serialization.json.jsonObject
 
 /** Detects a `qms` executable older than this desktop build, instead of showing raw argument errors. */
 internal object QmsCompatibility {
-    val required = listOf("document.render.style", "document.render-buffer.project")
+    val required = listOf("document.render.style", "document.render-buffer.project", "document.revise")
 
     /** Returns an actionable message when [required] features are missing; null when compatible or unknown. */
     fun outdatedMessage(executable: String, run: (List<String>) -> ProcessResult): String? {

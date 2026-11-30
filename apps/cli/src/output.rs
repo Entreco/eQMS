@@ -102,8 +102,11 @@ impl Response {
 }
 
 /// Features a desktop client can probe so it can detect a stale executable.
-pub(crate) const CAPABILITIES: [&str; 2] =
-    ["document.render.style", "document.render-buffer.project"];
+pub(crate) const CAPABILITIES: [&str; 3] = [
+    "document.render.style",
+    "document.render-buffer.project",
+    "document.revise",
+];
 
 pub(crate) fn version(json: bool) -> String {
     if json {

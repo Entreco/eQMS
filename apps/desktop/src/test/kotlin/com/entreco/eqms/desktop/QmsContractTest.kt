@@ -1,6 +1,7 @@
 package com.entreco.eqms.desktop
 
 import com.entreco.eqms.feature.document.DocumentPageSetup
+import com.entreco.eqms.feature.document.DocumentStatus
 import com.entreco.eqms.feature.document.StyleRequest
 import java.nio.file.Files
 import java.nio.file.Path
@@ -57,6 +58,16 @@ class QmsContractTest {
 
         val updated = documents.saveDocument(project, created.id, created.revision, "Contract", "# Heading\n\nMore\n", DocumentPageSetup()).getOrThrow()
         assertEquals(created.id, updated.id)
+
+        var current = updated
+        for (target in listOf(DocumentStatus.InReview, DocumentStatus.Approved, DocumentStatus.Effective)) {
+            current = documents.transitionDocument(project, current, target).getOrThrow()
+        }
+        assertTrue(documents.reviseDocument(project, updated).isFailure)
+        val revised = documents.reviseDocument(project, current).getOrThrow()
+        assertEquals(DocumentStatus.Draft, revised.status)
+        assertTrue(documents.reviseDocument(project, revised).isFailure)
+        assertEquals(DocumentStatus.Effective, documents.showDocument(project, current.id, current.revision).getOrThrow().status)
     }
 }
 
