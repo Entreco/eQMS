@@ -283,6 +283,12 @@ class DocumentScreenTest {
             saved = document.copy(status = target, revision = "transition-$transitions")
             return Result.success(saved)
         }
+        var revises = 0
+        override suspend fun reviseDocument(project: String, document: DocumentSnapshot): Result<DocumentSnapshot> {
+            revises++
+            saved = document.copy(status = DocumentStatus.Draft, revision = "revise-$revises")
+            return Result.success(saved)
+        }
         override suspend fun documentLifecycleHistory(project: String, id: String) =
             Result.success(emptyList<DocumentLifecycleEvent>())
         val first = DocumentSnapshot("DOC-1", "Policy", "original", "first", "hash", "event", "Test", "1")
@@ -712,8 +718,8 @@ class DocumentScreenTest {
         compose.onNodeWithText("History matches", substring = true).assertExists()
         compose.onNodeWithText("Policy (Saved revision)", substring = true).performClick()
         compose.onNodeWithText("Saved revision - read-only").assertExists()
-        compose.onNodeWithText("Save").assertIsNotEnabled()
-        sourceField("Markdown body").assertTextContains("original")
+        compose.onNodeWithText("Save").assertDoesNotExist()
+        compose.onAllNodesWithContentDescription("Markdown body").assertCountEquals(0)
         compose.runOnIdle {
             assertEquals(listOf(capabilities.first.id to "first"), capabilities.reads)
             assertEquals(0, capabilities.saves)
@@ -874,7 +880,7 @@ class DocumentScreenTest {
         for (action in listOf("Submit for review", "Approve", "Publish")) {
             compose.onNodeWithText(action).performScrollTo().performClick()
             compose.onNodeWithText("Confirm").performClick()
-            compose.onNodeWithText("Save").assertIsNotEnabled()
+            compose.onNodeWithText("Save").assertDoesNotExist()
         }
         compose.runOnIdle { capabilities.transitionFails = true }
         compose.onNodeWithText("Mark obsolete").performScrollTo().performClick()
@@ -886,7 +892,24 @@ class DocumentScreenTest {
         compose.onNodeWithText("Confirm").performClick()
         compose.runOnIdle { assertEquals(DocumentStatus.Obsolete, capabilities.saved.status) }
         compose.onNodeWithText("Mark obsolete").assertDoesNotExist()
-        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.onNodeWithText("Save").assertDoesNotExist()
+    }
+
+    @Test
+    fun effectiveDocumentIsReadOnlyUntilNewRevisionIsRequested() {
+        val capabilities = Capabilities().apply { saved = first.copy(status = DocumentStatus.Effective) }
+        compose.setContent { IntUiTheme(isDark = true) { DocumentScreen("/project", capabilities, { _, _ -> }) } }
+        compose.onNodeWithText("Policy (Effective)").performClick()
+        compose.onNodeWithText("Published revision - read-only. Request a new revision to edit.").assertExists()
+        compose.onAllNodesWithContentDescription("Markdown body").assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("View Markdown").assertCountEquals(0)
+        compose.onNodeWithText("Save").assertDoesNotExist()
+        compose.onNodeWithText("Request new revision").performClick()
+        compose.onNodeWithText("Confirm").performClick()
+        compose.waitUntil(3000) { capabilities.revises == 1 }
+        compose.onNodeWithText("Save").assertExists()
+        compose.onNodeWithText("Request new revision").assertDoesNotExist()
+        compose.onNodeWithContentDescription("View Edit").assertIsSelected()
     }
 
     @Test

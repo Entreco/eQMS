@@ -283,6 +283,27 @@ internal class DocumentWorkspaceState(
         }
     }
 
+    /** Opens a new Draft revision of an Effective document; the tab then shows the editor. */
+    suspend fun revise(tab: DocumentTab) {
+        val previous = tab.snapshot ?: return
+        if (busy || tab.dirty || tab.historical || tab !in tabs || previous.status != DocumentStatus.Effective) return
+        operation {
+            tab.error = null
+            capabilities.reviseDocument(project, previous).fold(
+                onSuccess = {
+                    if (!disposed && tab in tabs) {
+                        applySnapshot(tab, it)
+                        tab.viewMode = DocumentViewMode.Wysiwyg
+                        updateList(it)
+                        tab.message = "New revision opened as Draft. The Effective revision stays in history."
+                        search.refresh()
+                    }
+                },
+                onFailure = { if (!disposed) tab.error = it.message ?: "Could not request a new revision." },
+            )
+        }
+    }
+
     suspend fun loadHistory(tab: DocumentTab) {
         val document = tab.snapshot ?: return
         if (busy || disposed || tab !in tabs || tab.historyLoading) return
